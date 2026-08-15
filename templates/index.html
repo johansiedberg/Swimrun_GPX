@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Swimrun GPX Telemetry & Activity Analyzer</title>
+    
+    <!-- Google Fonts & Icons -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <!-- Plotly.js -->
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+
+    <style>
+        :root {
+            --bg-main: #0B0F19;
+            --bg-card: #151C2C;
+            --bg-card-hover: #1E293B;
+            --accent-run: #059669;
+            --accent-swim: #0284C7;
+            --accent-trans: #D97706;
+            --text-primary: #F8FAFC;
+            --text-secondary: #94A3B8;
+            --border-color: #1E293B;
+            --radius-lg: 16px;
+            --radius-md: 10px;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Outfit', sans-serif;
+            background-color: var(--bg-main);
+            color: var(--text-primary);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        header {
+            padding: 1.5rem 2rem;
+            border-bottom: 1px solid var(--border-color);
+            background: rgba(11, 15, 25, 0.8);
+            backdrop-filter: blur(12px);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .brand-icon {
+            width: 42px;
+            height: 42px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, var(--accent-swim), var(--accent-run));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 1.2rem;
+            color: #FFF;
+            box-shadow: 0 0 20px rgba(2, 132, 199, 0.4);
+        }
+
+        .brand-title {
+            font-size: 1.4rem;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+            background: linear-gradient(135deg, #FFF, #94A3B8);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .badge-port {
+            font-family: 'JetBrains Mono', monospace;
+            background: rgba(2, 132, 199, 0.1);
+            color: var(--accent-swim);
+            border: 1px solid rgba(2, 132, 199, 0.3);
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+        }
+
+        main {
+            flex: 1;
+            padding: 2rem;
+            max-width: 1400px;
+            width: 100%;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 2rem;
+        }
+
+        /* Upload Area */
+        .upload-section {
+            background: var(--bg-card);
+            border: 2px dashed rgba(148, 163, 184, 0.2);
+            border-radius: var(--radius-lg);
+            padding: 3rem 2rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+
+        .upload-section:hover, .upload-section.dragover {
+            border-color: var(--accent-swim);
+            background: rgba(2, 132, 199, 0.05);
+            transform: translateY(-2px);
+        }
+
+        .upload-icon {
+            font-size: 2.5rem;
+            margin-bottom: 1rem;
+            color: var(--accent-swim);
+        }
+
+        .upload-title {
+            font-size: 1.2rem;
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+        }
+
+        .upload-subtitle {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+
+        #gpxFileInput {
+            display: none;
+        }
+
+        /* Mode Controls Toolbar */
+        .controls-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 1rem 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+        }
+
+        .engine-badge {
+            background: linear-gradient(135deg, rgba(2, 132, 199, 0.2), rgba(5, 150, 105, 0.2));
+            border: 1px solid var(--accent-swim);
+            color: var(--text-primary);
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        /* Spinner & Progress */
+        .loader-container {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 3rem;
+            gap: 1rem;
+        }
+
+        .spinner {
+            width: 48px;
+            height: 48px;
+            border: 4px solid var(--border-color);
+            border-top-color: var(--accent-swim);
+            border-radius: 50%;
+            animation: spin 1s infinite linear;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Dashboard View */
+        .dashboard-container {
+            display: none;
+            flex-direction: column;
+            gap: 2rem;
+        }
+
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 1rem;
+        }
+
+        .kpi-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 1.25rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            transition: transform 0.2s;
+        }
+
+        .kpi-card:hover {
+            transform: translateY(-2px);
+            border-color: rgba(255,255,255,0.1);
+        }
+
+        .kpi-label {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .kpi-value {
+            font-size: 1.8rem;
+            font-weight: 700;
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .val-run { color: var(--accent-run); }
+        .val-swim { color: var(--accent-swim); }
+        .val-trans { color: var(--accent-trans); }
+
+        .kpi-sub {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+        }
+
+        /* Map and Charts Grid */
+        .visuals-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.5rem;
+            min-height: 550px;
+        }
+
+        @media (max-width: 1024px) {
+            .visuals-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .panel-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 1.25rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            overflow: hidden;
+        }
+
+        .panel-title {
+            font-size: 1.1rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        #leafletMap {
+            width: 100%;
+            height: 480px;
+            border-radius: var(--radius-md);
+            z-index: 1;
+        }
+
+        /* Table */
+        .table-container {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            font-size: 0.9rem;
+        }
+
+        th {
+            background: rgba(30, 41, 59, 0.5);
+            padding: 12px 16px;
+            color: var(--text-secondary);
+            font-weight: 600;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        td {
+            padding: 12px 16px;
+            border-bottom: 1px solid var(--border-color);
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        tr.segment-row {
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+
+        tr.segment-row:hover {
+            background: var(--bg-card-hover);
+        }
+
+        tr.segment-row.selected-segment {
+            background: rgba(2, 132, 199, 0.25) !important;
+            border-left: 4px solid var(--accent-swim);
+        }
+
+        .badge-type {
+            padding: 4px 8px;
+            border-radius: 6px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .badge-type.run { background: rgba(5, 150, 105, 0.2); color: var(--accent-run); }
+        .badge-type.swim { background: rgba(2, 132, 199, 0.2); color: var(--accent-swim); }
+
+        .legend-bar {
+            display: flex;
+            gap: 15px;
+            font-size: 0.85rem;
+        }
+        .legend-item { display: flex; align-items: center; gap: 6px; }
+        .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+
+        .trans-badge-marker {
+            background: var(--accent-trans);
+            color: #FFF;
+            font-weight: 700;
+            font-size: 0.75rem;
+            border-radius: 50%;
+            width: 22px;
+            height: 22px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 2px solid #FFF;
+            box-shadow: 0 0 8px rgba(217, 119, 6, 0.8);
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="brand">
+            <div class="brand-icon">SR</div>
+            <div class="brand-title">Swimrun GPX Telemetry</div>
+        </div>
+        <div class="badge-port">PORT :6510</div>
+    </header>
+
+    <main>
+        <!-- Drag & Drop Upload -->
+        <section class="upload-section" id="dropZone">
+            <div class="upload-icon">🏊‍♂️ 🏃‍♀️</div>
+            <div class="upload-title">Drop your Swimrun GPX track file here</div>
+            <div class="upload-subtitle">Upload any race track or training session .gpx file</div>
+            <input type="file" id="gpxFileInput" accept=".gpx">
+        </section>
+
+        <!-- Mode Controls Toolbar -->
+        <div class="controls-card" id="controlsToolbar" style="display:none;">
+            <div class="engine-badge">
+                <span>🛡️ Quad-Consensus Hydrographic Engine (OSM + Telemetry + GPS Denoise + Shoreline Gradient)</span>
+            </div>
+        </div>
+
+        <!-- Loading Indicator -->
+        <div class="loader-container" id="loader">
+            <div class="spinner"></div>
+            <div style="font-weight: 500;" id="loaderText">Running Quad-Consensus Swimrun Telemetry Engine...</div>
+        </div>
+
+        <!-- Interactive Dashboard -->
+        <section class="dashboard-container" id="dashboard">
+            <!-- KPI Summary Cards -->
+            <div class="kpi-grid">
+                <div class="kpi-card">
+                    <span class="kpi-label">Total Distance</span>
+                    <span class="kpi-value" id="kpiTotalDist">-</span>
+                    <span class="kpi-sub" id="kpiTotalTime">-</span>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Running (Land)</span>
+                    <span class="kpi-value val-run" id="kpiRunPace">-</span>
+                    <span class="kpi-sub" id="kpiRunSub">-</span>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Swimming (Water)</span>
+                    <span class="kpi-value val-swim" id="kpiSwimPace">-</span>
+                    <span class="kpi-sub" id="kpiSwimSub">-</span>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Transition Efficiency</span>
+                    <span class="kpi-value val-trans" id="kpiTransSlow">-</span>
+                    <span class="kpi-sub" id="kpiTransSub">-</span>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Elevation Gain</span>
+                    <span class="kpi-value" id="kpiElevation">-</span>
+                    <span class="kpi-sub">Run ascent</span>
+                </div>
+            </div>
+
+            <!-- Map and Charts -->
+            <div class="visuals-grid">
+                <div class="panel-card" id="mapCard">
+                    <div class="panel-title">
+                        <span>OpenStreetMap Spatial Track (Click lap row to zoom)</span>
+                        <div class="legend-bar">
+                            <div class="legend-item"><div class="legend-dot" style="background:var(--accent-run)"></div>Run</div>
+                            <div class="legend-item"><div class="legend-dot" style="background:var(--accent-swim)"></div>Swim</div>
+                            <div class="legend-item"><div class="legend-dot" style="background:var(--accent-trans)"></div>Transition Event</div>
+                        </div>
+                    </div>
+                    <div id="leafletMap"></div>
+                </div>
+
+                <div class="panel-card">
+                    <div class="panel-title">Pace & Elevation Telemetry Profile</div>
+                    <div id="plotlyChart" style="width:100%; height:480px;"></div>
+                </div>
+            </div>
+
+            <!-- Segment Table -->
+            <div class="panel-card">
+                <div class="panel-title">Detailed Swimrun Segment Breakdown (Click any segment to zoom map)</div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Segment</th>
+                                <th>Type</th>
+                                <th>Distance</th>
+                                <th>Duration</th>
+                                <th>Pace</th>
+                                <th>Ele Gain</th>
+                                <th>Time Interval</th>
+                            </tr>
+                        </thead>
+                        <tbody id="segmentTableBody">
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('gpxFileInput');
+        const loader = document.getElementById('loader');
+        const dashboard = document.getElementById('dashboard');
+        const controlsToolbar = document.getElementById('controlsToolbar');
+
+        let map = null;
+        let currentFile = null;
+        let globalData = null;
+        let highlightPolyline = null;
+
+        dropZone.addEventListener('click', () => fileInput.click());
+
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('dragover');
+        });
+
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            if (e.dataTransfer.files.length) {
+                currentFile = e.dataTransfer.files[0];
+                processCurrentFile();
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length) {
+                currentFile = e.target.files[0];
+                processCurrentFile();
+            }
+        });
+
+        async function processCurrentFile() {
+            if (!currentFile || !currentFile.name.endsWith('.gpx')) {
+                alert('Please upload a valid .gpx file.');
+                return;
+            }
+
+            dropZone.style.display = 'none';
+            controlsToolbar.style.display = 'flex';
+            dashboard.style.display = 'none';
+            loader.style.display = 'flex';
+
+            const formData = new FormData();
+            formData.append('file', currentFile);
+            formData.append('mode', 'pass4');
+
+            try {
+                const response = await fetch('/api/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    const err = await response.json();
+                    throw new Error(err.detail || 'Failed to process GPX file');
+                }
+
+                globalData = await response.json();
+                renderDashboard(globalData);
+
+            } catch (err) {
+                alert('Error: ' + err.message);
+                dropZone.style.display = 'block';
+            } finally {
+                loader.style.display = 'none';
+            }
+        }
+
+        function renderDashboard(data) {
+            dashboard.style.display = 'flex';
+
+            const kpis = data.kpis;
+            document.getElementById('kpiTotalDist').innerText = kpis.total_distance_km + ' km';
+            document.getElementById('kpiTotalTime').innerText = 'Duration: ' + kpis.total_duration_str;
+            
+            document.getElementById('kpiRunPace').innerText = kpis.run_pace;
+            document.getElementById('kpiRunSub').innerText = `${kpis.run_distance_km} km (${kpis.run_segments_count} run segments)`;
+            
+            document.getElementById('kpiSwimPace').innerText = kpis.swim_pace;
+            document.getElementById('kpiSwimSub').innerText = `${kpis.swim_distance_m} m (${kpis.swim_segments_count} swim segments)`;
+            
+            document.getElementById('kpiTransSlow').innerText = kpis.avg_transition_slowdown_str + ' avg';
+            document.getElementById('kpiTransSub').innerText = `${kpis.transition_count} transitions (${kpis.total_transition_slowdown_str} total slowdown)`;
+
+            document.getElementById('kpiElevation').innerText = kpis.run_elevation_gain_m + ' m';
+
+            if (!map) {
+                map = L.map('leafletMap').setView([data.map_center.lat, data.map_center.lon], 14);
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 19,
+                    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                }).addTo(map);
+            } else {
+                map.setView([data.map_center.lat, data.map_center.lon], 14);
+            }
+
+            map.eachLayer((layer) => {
+                if (layer instanceof L.CircleMarker || layer instanceof L.Polyline || layer instanceof L.Marker) {
+                    map.removeLayer(layer);
+                }
+            });
+            highlightPolyline = null;
+
+            const points = data.track_points;
+            const stateColors = {
+                'run': '#059669',
+                'swim': '#0284C7'
+            };
+
+            for (let i = 1; i < points.length; i++) {
+                const pt1 = points[i-1];
+                const pt2 = points[i];
+                const color = stateColors[pt2.state] || '#059669';
+
+                L.polyline([[pt1.lat, pt1.lon], [pt2.lat, pt2.lon]], {
+                    color: color,
+                    weight: 4,
+                    opacity: 0.95
+                }).addTo(map);
+            }
+
+            if (data.transitions) {
+                data.transitions.forEach(t => {
+                    const icon = L.divIcon({
+                        className: 'custom-trans-icon',
+                        html: `<div class="trans-badge-marker">T${t.id}</div>`,
+                        iconSize: [22, 22],
+                        iconAnchor: [11, 11]
+                    });
+
+                    L.marker([t.lat, t.lon], { icon: icon })
+                        .bindPopup(`
+                            <div style="color:#000;">
+                                <strong>${t.name}</strong> (${t.type})<br>
+                                Time: ${t.time}<br>
+                                Slowdown Duration: <strong>${t.slowdown_s}s</strong>
+                            </div>
+                        `)
+                        .addTo(map);
+                });
+            }
+
+            if (points.length > 0) {
+                const bounds = L.latLngBounds(points.map(p => [p.lat, p.lon]));
+                map.fitBounds(bounds, { padding: [30, 30] });
+            }
+
+            const chartObj = JSON.parse(data.charts_json);
+            Plotly.newPlot('plotlyChart', chartObj.data, chartObj.layout, {responsive: true});
+
+            const tbody = document.getElementById('segmentTableBody');
+            tbody.innerHTML = '';
+            data.segments.forEach(seg => {
+                const tr = document.createElement('tr');
+                tr.className = 'segment-row';
+                tr.setAttribute('data-id', seg.id);
+                tr.innerHTML = `
+                    <td>${seg.id}</td>
+                    <td style="font-weight:600;">${seg.name}</td>
+                    <td><span class="badge-type ${seg.type}">${seg.type}</span></td>
+                    <td>${seg.dist_m} m</td>
+                    <td>${seg.duration_str}</td>
+                    <td style="font-weight:600;">${seg.pace_str}</td>
+                    <td>${seg.ele_gain_m} m</td>
+                    <td>${seg.start_time} - ${seg.end_time}</td>
+                `;
+
+                tr.addEventListener('click', () => {
+                    zoomToSegment(seg);
+                });
+
+                tbody.appendChild(tr);
+            });
+        }
+
+        function zoomToSegment(seg) {
+            if (!globalData || !map) return;
+
+            document.querySelectorAll('tr.segment-row').forEach(r => r.classList.remove('selected-segment'));
+            const selectedRow = document.querySelector(`tr.segment-row[data-id="${seg.id}"]`);
+            if (selectedRow) selectedRow.classList.add('selected-segment');
+
+            const segPts = globalData.track_points.slice(seg.start_idx, seg.end_idx + 1);
+            if (!segPts || segPts.length === 0) return;
+
+            const latLngs = segPts.map(p => [p.lat, p.lon]);
+            const segBounds = L.latLngBounds(latLngs);
+
+            if (highlightPolyline) {
+                map.removeLayer(highlightPolyline);
+            }
+
+            highlightPolyline = L.polyline(latLngs, {
+                color: '#F59E0B',
+                weight: 8,
+                opacity: 0.95
+            }).addTo(map);
+
+            map.fitBounds(segBounds, { padding: [50, 50], maxZoom: 17 });
+
+            document.getElementById('mapCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    </script>
+</body>
+</html>

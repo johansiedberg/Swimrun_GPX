@@ -1,0 +1,17 @@
+# Python & Bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Cache & Local Files
+cache/
+.antigravity/
+.agents/
+.gemini/
+
+# Environments
+venv/
+.venv/
+
+# OS generated files
+.DS_Store
